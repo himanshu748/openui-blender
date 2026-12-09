@@ -1,0 +1,44 @@
+"""Blender smoke test for the addon runtime.
+
+Run with:
+  blender -b --python tools/blender_smoke_test.py
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "addon"))
+
+import bpy  # noqa: E402
+
+import openui_blender  # noqa: E402
+from openui_blender.studio import prepare_studio  # noqa: E402
+
+
+def main() -> None:
+    openui_blender.register()
+    runtime = prepare_studio()
+    program = (ROOT / "examples" / "lighting_director.oui").read_text(encoding="utf-8")
+    runtime.load_text(program, chunk_size=11)
+
+    assert not runtime.result.errors, [str(e) for e in runtime.result.errors]
+    assert runtime.evaluated_root() is not None
+    assert runtime.query_results["stats"]["lights"] == 3
+
+    events = runtime.trigger_element_action("root/children/2/children/2/children/0")
+    assert runtime.state_value("$energy") == 1150
+    assert bpy.data.objects["OpenUI_Key"].data.energy == 1150
+    assert events[-1]["type"] == "SetLightEnergy"
+
+    runtime.set_state("$shot", "top")
+    assert runtime.state_value("$shot") == "top"
+
+    openui_blender.unregister()
+    print("OPUI_SMOKE_OK")
+
+
+if __name__ == "__main__":
+    main()

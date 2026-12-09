@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+dist/
+*.zip
+openui_studio_render.png
+.pytest_cache/

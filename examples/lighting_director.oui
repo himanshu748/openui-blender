@@ -1,0 +1,93 @@
+$energy = 760
+$shot = "three-quarter"
+$finish = "clay"
+$notes = ""
+
+stats = Query("sceneStats", {}, { objects: 0, lights: 0, triangles: 0 })
+
+root = Stack([hero, liveScene, lighting, camera, styling, director])
+
+hero = Card("OpenUI Lighting Director", [
+  Text("Native Blender UI streamed from OpenUI Lang", "heading"),
+  Text("Controls appear while tokens arrive. Every widget is drawn with Blender UILayout."),
+  Stack([
+    Tag("Blender", "green"),
+    Tag("Streaming", "green"),
+    Tag("59/59 spec", "green")
+  ], "row")
+])
+
+liveScene = Card("Live scene telemetry", [
+  Metric("Meshes", stats.objects),
+  Metric("Lights", stats.lights),
+  Metric("Triangles", stats.triangles),
+  Text("Defaults render first; the host tool refreshes them when streaming ends.")
+])
+
+lighting = Card("Lighting desk", [
+  Metric("Key watts", $energy),
+  Stack([
+    Button("Soft", Action([@Set($energy, 520), @SetLightEnergy("key", 520)])),
+    Button("Studio", Action([@Set($energy, 760), @SetLightEnergy("key", 760)]), "primary")
+  ], "row"),
+  Stack([
+    Button("Dramatic", Action([@Set($energy, 1150), @SetLightEnergy("key", 1150)])),
+    Button("Neutral key", @SetLightColor("key", "ffffff"))
+  ], "row"),
+  Stack([
+    Button("Cool rim", @SetLightColor("rim", "6aa8ff")),
+    Button("Warm fill", @SetLightColor("fill", "ff9d54"))
+  ], "row")
+])
+
+shotPicker = Select("shot", [
+  SelectItem("front", "Front"),
+  SelectItem("three-quarter", "Hero"),
+  SelectItem("top", "Top"),
+  SelectItem("close-up", "Macro")
+], $shot)
+
+camera = Card("Camera direction", [
+  shotPicker,
+  Text("Current view: " + $shot),
+  Stack([
+    Button("Front", Action([@Set($shot, "front"), @SetCameraView("front")])),
+    Button("Hero", Action([@Set($shot, "three-quarter"), @SetCameraView("three-quarter")]), "primary")
+  ], "row"),
+  Stack([
+    Button("Top", Action([@Set($shot, "top"), @SetCameraView("top")])),
+    Button("Macro", Action([@Set($shot, "close-up"), @SetCameraView("close-up")]))
+  ], "row")
+])
+
+styling = Card("Scene styling", [
+  Text("Finish: " + $finish),
+  Stack([
+    Button("Clay", Action([@Set($finish, "clay"), @SetObjectMaterial("clay")])),
+    Button("Metal", Action([@Set($finish, "metal"), @SetObjectMaterial("metal")]), "primary")
+  ], "row"),
+  Stack([
+    Button("Glass", Action([@Set($finish, "glass"), @SetObjectMaterial("glass")])),
+    Button("Ember", Action([@Set($finish, "ember"), @SetObjectMaterial("ember")]))
+  ], "row"),
+  Stack([
+    Button("Add cube", @AddObject("cube")),
+    Button("Add sphere", @AddObject("sphere"))
+  ], "row"),
+  Stack([
+    Button("Add torus", @AddObject("torus")),
+    Button("Render PNG", @RenderStill(), "primary")
+  ], "row"),
+  Table([
+    Col("Control", ["Key", "Fill", "Rim", "Camera", "Material"]),
+    Col("Native target", ["Area light", "Area light", "Area light", "Camera", "Shader"])
+  ])
+])
+
+noteField = Input("notes", "Describe the mood", $notes)
+
+director = Form("director", [
+  Text("Ask for a revision", "heading"),
+  noteField,
+  Button("Send art direction", @ToAssistant("Revise this studio lighting setup", { notes: $notes, shot: $shot, finish: $finish }), "primary")
+])
