@@ -30,13 +30,13 @@ The interaction harness simulates renderer clicks and text input against the sam
 
 Requires Blender 4.2 or newer. Developed and verified on Blender 4.5 LTS.
 
-1. Build the add-on zip:
+1. Download `openui_blender_addon.zip` from the [v0.1.0 release](https://github.com/himanshu748/openui-blender/releases/tag/v0.1.0), or build it locally:
    ```bash
    python3 tools/package_addon.py
    ```
-   This creates `dist/openui_blender_addon.zip`.
+   Local builds create `dist/openui_blender_addon.zip`.
 2. In Blender, open **Edit → Preferences → Add-ons → Install from Disk**.
-3. Select `dist/openui_blender_addon.zip` and enable **OpenUI Generative UI Renderer**.
+3. Select `openui_blender_addon.zip` and enable **OpenUI Generative UI Renderer**.
 4. Open the 3D Viewport sidebar with `N`, choose the **OpenUI** tab, and click **Stream Demo**.
 5. Use the generated controls:
    - **Dramatic / Soft / Studio** change key-light energy.
