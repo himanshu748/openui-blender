@@ -95,7 +95,7 @@ operations = Card("Render operations", [
   Button("Copy studio brief", null, null, @CopyToClipboard("OpenUI Lighting Director — shot: " + $shot + "; finish: " + $finish))
 ])
 
-noteField = Input("notes", "Describe the mood", $notes)
+noteField = Input("notes", "Describe the mood", $notes, { required: true, minLength: 3 })
 
 director = Form("director", [
   Text("Ask for a revision", "heading"),

@@ -41,6 +41,31 @@ def draw_unknown(layout, element: Element, path: str) -> None:
 
 
 def draw_element(layout, element: Element, runtime, path: str = "root", form_name: str | None = None) -> None:
+    """Draw one component, containing renderer failures to that component."""
+    try:
+        _draw_element(layout, element, runtime, path, form_name)
+        if hasattr(runtime, "render_error_objects"):
+            runtime.render_error_objects.pop(path, None)
+            runtime.emit_errors_if_changed()
+    except Exception as exc:  # generated/host component drawers must never crash Blender
+        message = f"render-error {element.type_name} at {path}: {exc}"
+        if message not in runtime.host_errors:
+            runtime.host_errors.append(message)
+        if hasattr(runtime, "render_error_objects"):
+            runtime.render_error_objects[path] = {
+                "source": "runtime",
+                "code": "render-error",
+                "component": element.type_name,
+                "path": path,
+                "message": str(exc),
+            }
+            runtime.emit_errors_if_changed()
+        box = layout.box()
+        box.label(text=f"Render error: {element.type_name}", icon="ERROR")
+        box.label(text=scalar_text(exc)[:120])
+
+
+def _draw_element(layout, element: Element, runtime, path: str = "root", form_name: str | None = None) -> None:
     kind = element.type_name
     props = element.props
 
@@ -129,6 +154,10 @@ def draw_element(layout, element: Element, runtime, path: str = "root", form_nam
         op.path = path
         op.target = target or ""
         op.current_value = scalar_text(current)
+        field_name = scalar_text(props.get("name") or element.statement_id or "")
+        error = runtime.field_errors.get((form_name or "", field_name))
+        if error:
+            layout.label(text=error, icon="ERROR")
         return
 
     if kind == "Select":
@@ -175,6 +204,10 @@ def draw_element(layout, element: Element, runtime, path: str = "root", form_nam
 
 def draw_status(layout, runtime) -> None:
     errors = list(getattr(runtime.result, "errors", []) or []) + runtime.host_errors
+    loading = runtime.query_loading_ids() if hasattr(runtime, "query_loading_ids") else []
+    if loading:
+        suffix = " (refreshing)" if runtime.query_refetching_ids() else ""
+        layout.label(text=f"Loading data: {', '.join(loading)}{suffix}", icon="TIME")
     if runtime.streaming:
         errors = [err for err in errors if getattr(err, "code", None) != "no-root"]
         layout.label(text="Streaming OpenUI Lang…", icon="TIME")

@@ -96,7 +96,15 @@ class OP_UI_OT_trigger_action(bpy.types.Operator):
         runtime = get_runtime()
         events = runtime.trigger_element_action(self.path, self.prop)
         if events:
-            label = events[-1].get("humanFriendlyMessage") or events[-1].get("type") or "Action complete"
+            last = events[-1]
+            if last.get("type") == "mutation-pending":
+                label = "Mutation running…"
+            elif last.get("type") == "query-pending":
+                label = "Refreshing data…"
+            elif last.get("type") == "validation-error":
+                label = next(iter(last.get("errors", {}).values()), "Check the highlighted form fields")
+            else:
+                label = last.get("humanFriendlyMessage") or last.get("type") or "Action complete"
             self.report({"INFO"}, str(label))
         elif runtime.host_errors:
             self.report({"WARNING"}, runtime.host_errors[-1])
