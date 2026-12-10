@@ -173,6 +173,13 @@ class ParseResult:
                 if mutations is not None and name in mutations:
                     return mutations[name]
                 return {"status": "idle", "data": None, "error": None}
+            statement = self.statement_map.get(name)
+            if statement is not None and statement.kind == "value" and name not in resolving:
+                resolving.add(name)
+                try:
+                    return evaluate(statement.expr, ctx)
+                finally:
+                    resolving.discard(name)
             return None
 
         ctx = EvalContext(get_state=lambda n: store.get(n), resolve_ref=resolve, lib=self.library)

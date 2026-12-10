@@ -8,6 +8,7 @@ must provide natively on each platform.
 from __future__ import annotations
 
 import json
+import time
 import traceback
 import webbrowser
 from dataclasses import dataclass, field
@@ -15,7 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from .vendor.genui.lang import StreamParser
-from .vendor.genui.lang.ast import AST
+from .vendor.genui.lang.ast import AST, Ref, RuntimeRef, StateRef, walk
 from .vendor.genui.lang.evaluator import evaluate
 from .vendor.genui.lang.values import ActionPlan, Binding, Element
 
@@ -100,6 +101,121 @@ def element_lineage(root: Element | None, target: Element) -> list[Element]:
     return found
 
 
+def refs_in_ast(node: AST | None) -> tuple[list[str], list[str]]:
+    """Return statement references and `$state` references in first-seen order."""
+    if node is None:
+        return [], []
+    refs: dict[str, None] = {}
+    states: dict[str, None] = {}
+
+    def visit(n) -> None:
+        if isinstance(n, (Ref, RuntimeRef)):
+            refs.setdefault(n.n, None)
+        elif isinstance(n, StateRef):
+            states.setdefault(n.n, None)
+
+    walk(node, visit)
+    return list(refs), list(states)
+
+
+def query_analysis(result) -> tuple[dict[str, set[str]], dict[str, set[str]], set[str], list[str], dict[str, set[str]]]:
+    """Statically analyze query/state dependencies for one parsed program.
+
+    Query args can reach another query or `$state` directly or through a value
+    statement. The returned order is dependency-first, cycles plus their
+    dependents are blocked, and reverse maps a query to the queries reading it.
+    """
+    query_ids = {q.statement_id for q in getattr(result, "queries", []) or []}
+    statements = getattr(result, "statement_map", {}) or {}
+    query_by_id = {q.statement_id: q for q in getattr(result, "queries", []) or []}
+    memo: dict[str, tuple[set[str], set[str]]] = {}
+
+    def expand(statement_id: str, visiting: set[str]) -> tuple[set[str], set[str]]:
+        if statement_id in memo:
+            cached = memo[statement_id]
+            return set(cached[0]), set(cached[1])
+        if statement_id in visiting:
+            return set(), set()
+
+        query = query_by_id.get(statement_id)
+        statement = statements.get(statement_id)
+        nodes = []
+        if query is not None:
+            nodes.extend([query.tool, query.args])
+        elif statement is not None:
+            nodes.append(statement.expr)
+
+        refs: list[str] = []
+        state_refs: list[str] = []
+        for node in nodes:
+            node_refs, node_states = refs_in_ast(node)
+            refs.extend(x for x in node_refs if x not in refs)
+            state_refs.extend(x for x in node_states if x not in state_refs)
+
+        query_deps = {ref for ref in refs if ref in query_ids}
+        state_deps = set(state_refs)
+        next_visiting = {*visiting, statement_id}
+        for ref in refs:
+            if ref in query_ids or ref not in statements:
+                continue
+            child_queries, child_states = expand(ref, next_visiting)
+            query_deps.update(child_queries)
+            state_deps.update(child_states)
+
+        memo[statement_id] = (set(query_deps), set(state_deps))
+        return query_deps, state_deps
+
+    graph: dict[str, set[str]] = {}
+    state_graph: dict[str, set[str]] = {}
+    for query_id in query_ids:
+        graph[query_id], state_graph[query_id] = expand(query_id, set())
+
+    def closure(query_id: str) -> set[str]:
+        seen: set[str] = set()
+        stack = list(graph.get(query_id, ()))
+        while stack:
+            current = stack.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            stack.extend(graph.get(current, ()) - seen)
+        return seen
+
+    cyclic = {query_id for query_id in query_ids if query_id in closure(query_id)}
+    reverse: dict[str, set[str]] = {query_id: set() for query_id in query_ids}
+    for query_id, deps in graph.items():
+        for dep in deps:
+            reverse.setdefault(dep, set()).add(query_id)
+
+    blocked = set(cyclic)
+    stack = list(cyclic)
+    while stack:
+        current = stack.pop()
+        for dependent in reverse.get(current, ()):
+            if dependent not in blocked:
+                blocked.add(dependent)
+                stack.append(dependent)
+
+    order: list[str] = []
+    visited: set[str] = set()
+    visiting: set[str] = set()
+
+    def visit(query_id: str) -> None:
+        if query_id in visited or query_id in visiting:
+            return
+        visiting.add(query_id)
+        for dep in graph.get(query_id, ()):
+            if dep in query_ids:
+                visit(dep)
+        visiting.discard(query_id)
+        visited.add(query_id)
+        order.append(query_id)
+
+    for query_id in sorted(query_ids):
+        visit(query_id)
+    return graph, state_graph, blocked, order, reverse
+
+
 @dataclass
 class OpenUIRuntime:
     """One rendered OpenUI program.
@@ -113,11 +229,13 @@ class OpenUIRuntime:
     functions: Mapping[str, Callable[[dict[str, Any]], Any]] | None = None
     tools: dict[str, Tool] = field(default_factory=dict)
     action_handlers: dict[str, ActionHandler] = field(default_factory=dict)
+    state_listeners: dict[str, list[Callable[[Any], None]]] = field(default_factory=dict)
 
     parser: StreamParser = field(init=False)
     result: Any = field(init=False, default=None)
     user_state: dict[str, Any] = field(default_factory=dict)
     query_results: dict[str, Any] = field(default_factory=dict)
+    query_run_times: dict[str, float] = field(default_factory=dict)
     mutation_results: dict[str, Any] = field(default_factory=dict)
     events: list[dict[str, Any]] = field(default_factory=list)
     host_errors: list[str] = field(default_factory=list)
@@ -125,6 +243,7 @@ class OpenUIRuntime:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     streaming: bool = False
     received_text: str = ""
+    query_cycle_reported: bool = False
 
     def __post_init__(self) -> None:
         self.reset()
@@ -134,6 +253,7 @@ class OpenUIRuntime:
         self.result = self.parser.result()
         self.user_state = {}
         self.query_results = {}
+        self.query_run_times = {}
         self.mutation_results = {}
         self.events = []
         self.host_errors = []
@@ -141,11 +261,13 @@ class OpenUIRuntime:
         self.tool_calls = []
         self.streaming = False
         self.received_text = ""
+        self.query_cycle_reported = False
 
     def feed(self, chunk: str) -> Any:
         if not self.streaming and self.received_text:
             self.user_state = {}
             self.query_results = {}
+            self.query_run_times = {}
             self.mutation_results = {}
         self.streaming = True
         self.received_text += chunk
@@ -195,12 +317,14 @@ class OpenUIRuntime:
 
     def set_state(self, name: str, value: Any) -> None:
         self.user_state[name] = value
+        self.notify_state_listeners(name)
         if not self.streaming:
             self.refetch_queries_for(name)
 
     def reset_state(self, names: list[str]) -> None:
         for name in names:
             self.user_state[name] = self.result.state.get(name)
+            self.notify_state_listeners(name)
             if not self.streaming:
                 self.refetch_queries_for(name)
 
@@ -244,9 +368,13 @@ class OpenUIRuntime:
         return {"formState": form_state}
 
     def refetch_queries_for(self, state_name: str) -> None:
-        for query in getattr(self.result, "queries", []) or []:
-            if state_name in (query.deps or []):
-                self.run_query(query.statement_id)
+        _graph, state_graph, blocked, order, _reverse = query_analysis(self.result)
+        seen: set[str] = set()
+        for statement_id in order:
+            if statement_id in blocked or statement_id in seen:
+                continue
+            if state_name in state_graph.get(statement_id, ()):
+                self.run_query_and_dependents(statement_id, force=True, seen=seen)
 
     def evaluate_ast(self, expr: AST | None) -> Any:
         if expr is None:
@@ -258,6 +386,16 @@ class OpenUIRuntime:
 
     def register_action(self, name: str, handler: ActionHandler) -> None:
         self.action_handlers[name] = handler
+
+    def register_state_listener(self, name: str, listener: Callable[[Any], None]) -> None:
+        self.state_listeners.setdefault(name, []).append(listener)
+
+    def notify_state_listeners(self, name: str) -> None:
+        for listener in self.state_listeners.get(name, []):
+            try:
+                listener(self.state_value(name))
+            except Exception as exc:  # host listeners must not crash interaction
+                self.host_errors.append(f"state listener {name} failed: {exc}")
 
     def trigger_element_action(self, path: str, prop: str = "action") -> list[dict[str, Any]]:
         root = self.evaluated_root()
@@ -305,7 +443,7 @@ class OpenUIRuntime:
             ref_type = step.get("refType")
             if ref_type == "mutation":
                 return self.run_mutation(statement_id)
-            return self.run_query(statement_id, force=True)
+            return self.run_query_and_dependents(statement_id, force=True)
         if kind == "continue_conversation":
             return {
                 "type": "continue_conversation",
@@ -353,15 +491,82 @@ class OpenUIRuntime:
         return tool(call_args)
 
     def run_ready_queries(self) -> None:
-        """Run independent queries synchronously.
+        """Run ready queries in dependency order.
 
-        This is intentionally conservative: cyclic/dependent queries remain at their
-        defaults rather than being guessed. Demo tools are local and fast, so a
-        synchronous host implementation is sufficient and keeps Blender responsive.
+        Local Blender tools are synchronous, so once a dependency succeeds its
+        dependents can become ready in the same scheduling pass. Cyclic queries
+        and their dependents remain at their defaults and are reported once.
         """
-        for statement_id in self._query_statements():
-            if statement_id not in self.query_results:
-                self.run_query(statement_id)
+        graph, _state_graph, blocked, order, _reverse = query_analysis(self.result)
+        if blocked and not self.query_cycle_reported:
+            self.host_errors.append("query-cycle: " + ", ".join(sorted(blocked)))
+            self.query_cycle_reported = True
+        for statement_id in order:
+            if statement_id in blocked or statement_id in self.query_results:
+                continue
+            if all(dep in self.query_results for dep in graph.get(statement_id, ())):
+                self.run_query_and_dependents(statement_id)
+
+    def run_query_and_dependents(self, statement_id: str, force: bool = False, seen: set[str] | None = None) -> dict[str, Any]:
+        """Run one query, then refresh dependents when its result changed."""
+        graph, _state_graph, blocked, order, reverse = query_analysis(self.result)
+        if statement_id in blocked:
+            return {"type": "tool-error", "statementId": statement_id, "error": "query-cycle"}
+        seen = seen if seen is not None else set()
+        if statement_id in seen:
+            return {"type": "query", "statementId": statement_id, "skipped": "already-running"}
+        seen.add(statement_id)
+
+        missing = object()
+        before = self.query_results.get(statement_id, missing)
+        event = self.run_query(statement_id, force=force)
+        if event.get("type") != "query":
+            return event
+        after = self.query_results.get(statement_id, missing)
+        if before is not missing and before == after:
+            return event
+
+        position = {query_id: index for index, query_id in enumerate(order)}
+        dependents = sorted(reverse.get(statement_id, ()), key=lambda query_id: position.get(query_id, 0))
+        for dependent in dependents:
+            if dependent in blocked or dependent in seen:
+                continue
+            if all(dep in self.query_results for dep in graph.get(dependent, ())):
+                self.run_query_and_dependents(dependent, force=True, seen=seen)
+        return event
+
+    def refresh_interval(self, statement_id: str) -> float | None:
+        query = self._query_statements().get(statement_id)
+        if query is None or query.refresh is None:
+            return None
+        try:
+            value = self.evaluate_ast(query.refresh)
+            seconds = float(value)
+        except (TypeError, ValueError):
+            return None
+        return seconds if seconds > 0 else None
+
+    def due_query_refreshes(self, now: float | None = None) -> list[str]:
+        now = time.monotonic() if now is None else now
+        graph, _state_graph, blocked, order, _reverse = query_analysis(self.result)
+        due: list[str] = []
+        for statement_id in order:
+            if statement_id in blocked or statement_id not in self.query_results:
+                continue
+            interval = self.refresh_interval(statement_id)
+            if interval is None:
+                continue
+            if now - self.query_run_times.get(statement_id, 0.0) >= interval:
+                due.append(statement_id)
+        return due
+
+    def run_due_refreshes(self, now: float | None = None) -> list[dict[str, Any]]:
+        events: list[dict[str, Any]] = []
+        for statement_id in self.due_query_refreshes(now):
+            event = self.run_query_and_dependents(statement_id, force=True)
+            if event.get("type") == "query":
+                events.append(event)
+        return events
 
     def run_query(self, statement_id: str, force: bool = False) -> dict[str, Any]:
         query = self._query_statements().get(statement_id)
@@ -374,10 +579,12 @@ class OpenUIRuntime:
                 args = {}
             data = self._call_tool(str(tool_name), args)
             self.query_results[statement_id] = data
+            self.query_run_times[statement_id] = time.monotonic()
             return {"type": "query", "statementId": statement_id, "tool": tool_name, "data": data}
         except Exception as exc:
+            code = "tool-not-found" if isinstance(exc, KeyError) else "tool-error"
             self.host_errors.append(f"query {statement_id} failed: {exc}")
-            return {"type": "tool-error", "statementId": statement_id, "error": str(exc)}
+            return {"type": "tool-error", "statementId": statement_id, "error": str(exc), "code": code}
 
     def run_mutation(self, statement_id: str) -> dict[str, Any]:
         mutation = self._mutation_statements().get(statement_id)
@@ -397,10 +604,11 @@ class OpenUIRuntime:
             self.mutation_results[statement_id] = result
             return {"type": "mutation", "statementId": statement_id, "tool": tool_name, "result": result}
         except Exception as exc:
-            result = {"status": "error", "data": None, "error": str(exc)}
+            code = "tool-not-found" if isinstance(exc, KeyError) else "tool-error"
+            result = {"status": "error", "data": None, "error": str(exc), "code": code}
             self.mutation_results[statement_id] = result
             self.host_errors.append(f"mutation {statement_id} failed: {exc}")
-            return {"type": "tool-error", "statementId": statement_id, "error": str(exc)}
+            return {"type": "tool-error", "statementId": statement_id, "error": str(exc), "code": code}
 
 
 def make_runtime() -> OpenUIRuntime:

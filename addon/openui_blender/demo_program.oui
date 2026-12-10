@@ -3,9 +3,10 @@ $shot = "three-quarter"
 $finish = "clay"
 $notes = ""
 
-stats = Query("sceneStats", {}, { objects: 0, lights: 0, triangles: 0 })
+stats = Query("sceneStats", {}, { objects: 0, lights: 0, triangles: 0 }, 4)
+snapshot = Mutation("saveSnapshot", { shot: $shot, finish: $finish, notes: $notes })
 
-root = Stack([hero, liveScene, lighting, camera, styling, director])
+root = Stack([hero, liveScene, lighting, camera, styling, operations, director])
 
 hero = Card("OpenUI Lighting Director", [
   Text("Native Blender UI streamed from OpenUI Lang", "heading"),
@@ -76,12 +77,22 @@ styling = Card("Scene styling", [
   ], "row"),
   Stack([
     Button("Add torus", @AddObject("torus")),
-    Button("Render PNG", @RenderStill(), "primary")
+    Button("Reset studio", @ResetStudio())
   ], "row"),
   Table([
     Col("Control", ["Key", "Fill", "Rim", "Camera", "Material"]),
     Col("Native target", ["Area light", "Area light", "Area light", "Camera", "Shader"])
   ])
+])
+
+operations = Card("Render operations", [
+  Metric("Snapshot mutation", snapshot.status),
+  Text("Mutations are write operations: this one saves the exact scene-control state."),
+  Stack([
+    Button("Save snapshot", @Run(snapshot), "primary"),
+    Button("Render PNG", @RenderStill())
+  ], "row"),
+  Button("Copy studio brief", null, null, @CopyToClipboard("OpenUI Lighting Director — shot: " + $shot + "; finish: " + $finish))
 ])
 
 noteField = Input("notes", "Describe the mood", $notes)

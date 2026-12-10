@@ -35,6 +35,14 @@ def main() -> None:
 
     runtime.set_state("$shot", "top")
     assert runtime.state_value("$shot") == "top"
+    assert abs(bpy.data.objects["OpenUI_Camera"].location.z - 9.2) < 0.01
+
+    event = runtime.run_mutation("snapshot")
+    assert event["type"] == "mutation", event
+    snapshot_path = Path(runtime.mutation_results["snapshot"]["data"]["path"])
+    assert snapshot_path.exists(), snapshot_path
+    snapshot_path.unlink()
+    assert "CopyToClipboard" in runtime.action_handlers
 
     openui_blender.unregister()
     print("OPUI_SMOKE_OK")

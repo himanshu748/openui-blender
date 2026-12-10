@@ -24,7 +24,7 @@ def tag_redraw() -> None:
 
 def chunks_for_stream(text: str) -> list[str]:
     chunks = []
-    widths = [55, 89, 144, 233, 144, 89]
+    widths = [18, 31, 47, 76, 47, 31]
     pos = 0
     step = 0
     while pos < len(text):
@@ -64,6 +64,24 @@ def start_playback(text: str) -> None:
             pass
     _PLAYBACK["timer"] = playback_tick
     bpy.app.timers.register(playback_tick, first_interval=0.05)
+
+
+def refresh_tick():
+    runtime = get_runtime()
+    events = runtime.run_due_refreshes()
+    if events:
+        tag_redraw()
+    return 0.25
+
+
+def start_refresh_timer() -> None:
+    if not bpy.app.timers.is_registered(refresh_tick):
+        bpy.app.timers.register(refresh_tick, first_interval=0.25, persistent=True)
+
+
+def stop_refresh_timer() -> None:
+    if bpy.app.timers.is_registered(refresh_tick):
+        bpy.app.timers.unregister(refresh_tick)
 
 
 class OP_UI_OT_trigger_action(bpy.types.Operator):
@@ -107,7 +125,12 @@ class OP_UI_OT_edit_input(bpy.types.Operator):
         self.layout.prop(self, "value", text="Value")
 
     def execute(self, context):
-        get_runtime().set_state(self.target, self.value)
+        runtime = get_runtime()
+        element = element_at_path(runtime.evaluated_root(), self.path)
+        if element is not None and element.statement_id:
+            runtime.type_input(element.statement_id, self.value)
+        else:
+            runtime.set_state(self.target, self.value)
         tag_redraw()
         return {"FINISHED"}
 

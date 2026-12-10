@@ -6,7 +6,9 @@ action events, while the host application keeps control of the scene.
 
 from __future__ import annotations
 
+import json
 import math
+from pathlib import Path
 from mathutils import Vector
 
 import bpy
@@ -202,6 +204,28 @@ def render_still(_params) -> str:
     return "Rendering openui_studio_render.png"
 
 
+def copy_to_clipboard(params) -> str:
+    text = str(params.get("text", ""))
+    wm = bpy.context.window_manager
+    if wm is not None and text:
+        wm.clipboard = text
+        return "Copied studio brief"
+    return "Clipboard unavailable"
+
+
+def save_snapshot(args):
+    stats = scene_stats({})
+    payload = {
+        "shot": args.get("shot"),
+        "finish": args.get("finish"),
+        "notes": args.get("notes"),
+        "stats": stats,
+    }
+    path = Path(bpy.path.abspath("//openui_scene_snapshot.json"))
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return {"path": str(path), "objects": stats["objects"], "lights": stats["lights"]}
+
+
 def scene_stats(_args):
     objects = [o for o in bpy.data.objects if o.type == "MESH"]
     lights = [o for o in bpy.data.objects if o.type == "LIGHT"]
@@ -224,5 +248,8 @@ def register_scene_actions(runtime) -> None:
     runtime.register_action("AddObject", refresh_stats(add_object))
     runtime.register_action("SetObjectMaterial", set_object_material)
     runtime.register_action("RenderStill", render_still)
+    runtime.register_action("CopyToClipboard", copy_to_clipboard)
     runtime.register_action("ResetStudio", refresh_stats(lambda _params: reset_studio()))
     runtime.register_tool("sceneStats", scene_stats)
+    runtime.register_tool("saveSnapshot", save_snapshot)
+    runtime.register_state_listener("$shot", lambda value: set_camera_view({"view": value}))

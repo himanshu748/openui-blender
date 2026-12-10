@@ -32,10 +32,12 @@ def register() -> None:
         raise RuntimeError("openui_blender.register() requires Blender's bpy module")
     for cls in CLASSES:
         bpy.utils.register_class(cls)
+    operators.start_refresh_timer()
 
 
 def unregister() -> None:
     if bpy is None:
         return
+    operators.stop_refresh_timer()
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)

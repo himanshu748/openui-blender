@@ -8,11 +8,11 @@ Renderer-track submission for Burn The Chat: OpenUI programs stream token-by-tok
 
 ## Demo
 
-- **Video:** [`assets/openui-blender-demo.mp4`](assets/openui-blender-demo.mp4) — 50 seconds
+- **Video:** [`assets/openui-blender-demo.mp4`](assets/openui-blender-demo.mp4) — 72 seconds
 - **Example program:** [`examples/lighting_director.oui`](examples/lighting_director.oui)
 - **Rendered output:** [`assets/openui-studio-render.png`](assets/openui-studio-render.png)
 
-The demo shows progressive streaming, native cards/metrics/buttons/selects/tables/forms, state bindings, host events, live query refresh, light/camera/material/geometry control, and a custom Blender render action.
+The demo shows progressive streaming, native cards/metrics/buttons/selects/tables/forms, state bindings, host events, dependent/interval query refresh, a mutation-backed scene snapshot, clipboard export, light/camera/material/geometry control, and a custom Blender render action.
 
 ## Conformance
 
@@ -22,9 +22,10 @@ Current local results:
 |---|---:|---|
 | OpenUI 1.0 language fixtures | **59/59 passing** | `python3 tools/conformance.py` |
 | OpenUI 1.0 interaction fixtures | **12/12 passing** | `python3 tools/interaction_conformance.py` |
+| Runtime lifecycle regression tests | **passing** | `python3 tools/runtime_lifecycle_test.py` |
 | Blender end-to-end smoke test | **passing** | `blender -b --python tools/blender_smoke_test.py` |
 
-The interaction harness simulates renderer clicks and text input against the same runtime used by the Blender UI. It covers state updates, two-way bindings, form state, assistant/open-url/custom events, query re-run on state change, mutation execution, and mutation failure stopping the remaining action plan.
+The interaction harness simulates renderer clicks and text input against the same runtime used by the Blender UI. It covers state updates, two-way bindings, form state, assistant/open-url/custom events, query re-run on state change, mutation execution, and mutation failure stopping the remaining action plan. The lifecycle regression tests additionally cover dependent queries, indirect state dependencies, cycle blocking, failed-dependency behavior, mutation argument resolution, and refresh intervals.
 
 ## Install and run
 
@@ -44,6 +45,8 @@ Requires Blender 4.2 or newer. Developed and verified on Blender 4.5 LTS.
    - **Camera buttons** move the Blender camera.
    - **Clay / Metal / Glass / Ember** change the product material.
    - **Add torus/cube/sphere** adds scene geometry and refreshes the live scene query.
+   - **Save snapshot** runs a mutation that writes `openui_scene_snapshot.json` and updates the mutation status live.
+   - **Copy studio brief** uses the custom clipboard action.
    - **Render PNG** writes `openui_studio_render.png` next to the current Blender working directory.
    - The director form demonstrates two-way input binding and a `continue_conversation` host event.
 
@@ -58,7 +61,7 @@ blender --python tools/dev_gui.py
 ```text
 OpenUI token stream
   → vendored OpenUI Lang parser/evaluator (MIT)
-  → host runtime: persistent state, forms, queries, mutations, action plans
+  → host runtime: persistent state, forms, dependency-aware queries, mutations, action plans
   → recursive Blender UILayout renderer
   → host action/tool registry: lights, camera, materials, geometry, render, scene stats
 ```
@@ -85,15 +88,16 @@ The parser/evaluator in `addon/openui_blender/vendor/genui` is vendored from the
 - `Form` scoping and form-state payloads, including page-level fields and `$state` values.
 - `Action`, action references, conditional actions, `Set`, `Reset`, `Run`, `ToAssistant`, and `OpenUrl`.
 - Custom actions dispatched to host-registered Blender handlers.
-- Independent synchronous queries and query re-run when dependent state changes.
+- Dependency-aware synchronous queries, including indirect `$state` dependencies, dependent-query cascading, cycle blocking, and refresh intervals.
 - Mutations with loading/success/error results; failed mutations stop the remaining action plan.
+- Mutation-backed scene snapshots and clipboard export in the Blender demo.
+- Host state listeners: changing the shot select reactively moves the Blender camera.
 - Renderer extension hook for additional component drawers.
 - Recoverable host errors displayed inside the panel instead of crashing Blender.
 
 ## Current boundaries
 
 - Query/mutation tools are synchronous host functions. This is appropriate for local Blender scene tools, but a production remote-tool host should add asynchronous scheduling and cancellation.
-- Dependent/cyclic query scheduling is conservative; independent and state-dependent fixture behavior is covered, while complex dependency cycles are not yet fully scheduled.
 - Blender does not provide embedded web-style text inputs inside `UILayout`; text editing uses native Blender popup dialogs.
 - `@OpenUrl` opens the host browser. The interaction harness stubs browser opening so fixtures remain headless.
 
@@ -104,6 +108,7 @@ addon/openui_blender/   installable Blender add-on
 examples/               example OpenUI programs
 tools/conformance.py    level-1 language fixture runner
 tools/interaction_conformance.py  level-2 interaction fixture runner
+tools/runtime_lifecycle_test.py   dependent query/mutation lifecycle regressions
 tools/blender_smoke_test.py       Blender end-to-end smoke test
 tools/dev_gui.py                  prepared local development scene
 tools/package_addon.py            add-on zip builder
