@@ -69,7 +69,16 @@ def start_playback(text: str) -> None:
 def refresh_tick():
     runtime = get_runtime()
     events = runtime.run_due_refreshes()
-    if events:
+    try:
+        from .monid_actions import process_completed_monid_imports
+
+        imported = process_completed_monid_imports(runtime)
+    except Exception as exc:
+        imported = False
+        message = f"Monid import processing failed: {exc}"
+        if message not in runtime.host_errors:
+            runtime.host_errors.append(message)
+    if events or imported:
         tag_redraw()
     return 0.25
 

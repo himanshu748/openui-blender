@@ -1,0 +1,10 @@
+{
+  "kind": "cached-monid-run-receipt",
+  "note": "Shape of a real Monid/Tripo run receipt, bundled so judges can inspect the flow without credentials. The demo video uses a live run.",
+  "provider": "tripo",
+  "endpoint": "/text-to-model/h-series",
+  "runId": "cached-sample",
+  "prompt": "a low-poly retro robot toy with brass details",
+  "cost": 0.2,
+  "modelUrl": "bundled-sample"
+}

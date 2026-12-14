@@ -28,7 +28,7 @@ def main() -> None:
     assert runtime.evaluated_root() is not None
     assert runtime.query_results["stats"]["lights"] == 3
 
-    events = runtime.trigger_element_action("root/children/2/children/2/children/0")
+    events = runtime.trigger_element_action("root/children/3/children/2/children/0")
     assert runtime.state_value("$energy") == 1150
     assert bpy.data.objects["OpenUI_Key"].data.energy == 1150
     assert events[-1]["type"] == "SetLightEnergy"
@@ -43,6 +43,15 @@ def main() -> None:
     assert snapshot_path.exists(), snapshot_path
     snapshot_path.unlink()
     assert "CopyToClipboard" in runtime.action_handlers
+
+    cached = runtime.run_mutation("cachedAsset")
+    assert cached["type"] == "mutation", cached
+    from openui_blender.monid_actions import process_completed_monid_imports
+
+    assert process_completed_monid_imports(runtime)
+    assert bpy.data.objects.get("OpenUI_GeneratedAsset") is not None
+    generated_meshes = [obj for obj in bpy.data.objects if obj.type == "MESH" and obj.parent is not None]
+    assert generated_meshes
 
     openui_blender.unregister()
     print("OPUI_SMOKE_OK")
