@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -83,7 +84,7 @@ def cached_monid_asset(_args: dict[str, Any]) -> dict[str, Any]:
         pass
     return {
         "kind": ASSET_KIND,
-        "assetKey": f"cached:{path}",
+        "assetKey": f"cached:{path}:{uuid.uuid4().hex}",
         "prompt": receipt.get("prompt") or "a low-poly retro robot toy with brass details",
         "modelUrl": receipt.get("modelUrl") or "bundled-sample",
         "thumbnailUrl": receipt.get("thumbnailUrl"),
@@ -134,6 +135,26 @@ def _unique_name(base: str) -> str:
     return f"{base}.{index:03d}"
 
 
+def remove_generated_assets() -> int:
+    root_pointers = {obj.as_pointer() for obj in bpy.data.objects if obj.get("openui_generated_asset")}
+    if not root_pointers:
+        return 0
+    to_delete = []
+    for obj in list(bpy.data.objects):
+        current = obj.parent
+        generated = obj.as_pointer() in root_pointers
+        while current is not None and not generated:
+            if current.as_pointer() in root_pointers:
+                generated = True
+                break
+            current = current.parent
+        if generated:
+            to_delete.append(obj)
+    for obj in to_delete:
+        bpy.data.objects.remove(obj, do_unlink=True)
+    return len(to_delete)
+
+
 def import_generated_asset(data: dict[str, Any]) -> tuple[str, str]:
     path = Path(str(data.get("path") or ""))
     if not path.exists():
@@ -146,21 +167,7 @@ def import_generated_asset(data: dict[str, Any]) -> tuple[str, str]:
     if not meshes:
         raise RuntimeError("The generated file did not contain mesh objects.")
 
-    old_pointers = {obj.as_pointer() for obj in bpy.data.objects if obj.get("openui_generated_asset")}
-    if old_pointers:
-        to_delete = []
-        for obj in list(bpy.data.objects):
-            current = obj.parent
-            generated = obj.as_pointer() in old_pointers
-            while current is not None and not generated:
-                if current.as_pointer() in old_pointers:
-                    generated = True
-                    break
-                current = current.parent
-            if generated:
-                to_delete.append(obj)
-        for obj in to_delete:
-            bpy.data.objects.remove(obj, do_unlink=True)
+    remove_generated_assets()
 
     root = bpy.data.objects.new(_unique_name(GENERATED_ROOT), None)
     root["openui_generated_asset"] = True

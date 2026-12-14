@@ -46,12 +46,25 @@ def main() -> None:
 
     cached = runtime.run_mutation("cachedAsset")
     assert cached["type"] == "mutation", cached
-    from openui_blender.monid_actions import process_completed_monid_imports
+    from openui_blender.monid_actions import generated_mesh_objects, process_completed_monid_imports
 
     assert process_completed_monid_imports(runtime)
     assert bpy.data.objects.get("OpenUI_GeneratedAsset") is not None
-    generated_meshes = [obj for obj in bpy.data.objects if obj.type == "MESH" and obj.parent is not None]
-    assert generated_meshes
+    assert len(generated_mesh_objects()) == 13
+
+    repeated = runtime.run_mutation("cachedAsset")
+    assert repeated["type"] == "mutation", repeated
+    assert process_completed_monid_imports(runtime)
+    assert len(generated_mesh_objects()) == 13
+
+    runtime.action_handlers["ResetStudio"]({})
+    assert not generated_mesh_objects()
+    assert not [obj for obj in bpy.data.objects if obj.name.startswith("Robot")]
+
+    after_reset = runtime.run_mutation("cachedAsset")
+    assert after_reset["type"] == "mutation", after_reset
+    assert process_completed_monid_imports(runtime)
+    assert len(generated_mesh_objects()) == 13
 
     openui_blender.unregister()
     print("OPUI_SMOKE_OK")

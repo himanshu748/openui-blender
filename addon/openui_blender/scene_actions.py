@@ -110,6 +110,12 @@ def ensure_studio() -> None:
 
 
 def reset_studio() -> str:
+    try:
+        from .monid_actions import remove_generated_assets
+
+        remove_generated_assets()
+    except Exception:
+        pass
     for obj in list(bpy.data.objects):
         if obj.name.startswith("OpenUI_"):
             bpy.data.objects.remove(obj, do_unlink=True)

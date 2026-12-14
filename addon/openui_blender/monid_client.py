@@ -98,7 +98,7 @@ def run_endpoint(
     """
     key = api_key or os.environ.get("MONID_API_KEY", "").strip()
     if not key:
-        raise MonidConfigError("Set MONID_API_KEY before starting Blender, or use the cached sample asset.")
+        raise MonidConfigError("Set MONID_API_KEY or use cached replay.")
 
     payload: dict[str, Any] = {"provider": provider, "endpoint": endpoint, "input": input_data}
     if max_cost is not None:

@@ -211,6 +211,9 @@ def test_import_generated_asset_with_fake_blender() -> None:
         import openui_blender.monid_actions as monid_actions
 
         monid_actions = importlib.reload(monid_actions)
+        first_replay = monid_actions.cached_monid_asset({})
+        second_replay = monid_actions.cached_monid_asset({})
+        assert first_replay["assetKey"] != second_replay["assetKey"]
         message, root_name = monid_actions.import_generated_asset({"path": str(ROOT / "addon" / "openui_blender" / "monid_sample_asset.gltf")})
         assert message == "Imported 2 generated mesh objects"
         root = objects.get(root_name)
@@ -240,6 +243,7 @@ def test_demo_program_wires_monid_mutations() -> None:
     runtime.register_tool("monidGenerateAsset", lambda args: {"kind": "test", "args": args})
     runtime.register_tool("monidCachedAsset", lambda _args: {"kind": "test", "cached": True})
     text = (ROOT / "addon" / "openui_blender" / "demo_program.oui").read_text(encoding="utf-8")
+    assert "cachedAsset.data.importError" in text
     runtime.load_text(text, chunk_size=17)
     assert not runtime.error_objects()
     assert not runtime.host_errors

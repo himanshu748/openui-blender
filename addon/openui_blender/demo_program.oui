@@ -55,7 +55,8 @@ assetPipeline = Card("Monid AI asset pipeline", [
   Button("Replay cached Monid result", @Run(cachedAsset)),
   Text(cachedAsset.status == "idle" ? "Cached replay is bundled for judges without a key." : "Cached replay status: " + cachedAsset.status),
   Text(cachedAsset.data.runId == null ? "No cached replay has run yet." : "Cached run ID: " + cachedAsset.data.runId),
-  Text(cachedAsset.data.importMessage == null ? "Cached GLB import status appears here." : cachedAsset.data.importMessage)
+  Text(cachedAsset.data.importMessage == null ? "Cached GLB import status appears here." : cachedAsset.data.importMessage),
+  Text(cachedAsset.data.importError == null ? "Cached import target: live Blender scene" : "Cached import error: " + cachedAsset.data.importError)
 ])
 
 lighting = Card("Lighting desk", [
