@@ -11,6 +11,7 @@ Renderer-track submission for Burn The Chat: OpenUI programs stream token-by-tok
 - **Video:** [`assets/openui-blender-demo.mp4`](assets/openui-blender-demo.mp4) — 72 seconds
 - **Example program:** [`examples/lighting_director.oui`](examples/lighting_director.oui)
 - **Rendered output:** [`assets/openui-studio-render.png`](assets/openui-studio-render.png)
+- **Live Monid validation:** [`assets/monid-live-render.png`](assets/monid-live-render.png) — a standard textured Tripo H3.1 generation imported into the studio and charged **$0.20**
 
 The demo shows progressive streaming, native cards/metrics/buttons/selects/tables/forms, state bindings, host events, dependent/interval query refresh, a mutation-backed scene snapshot, clipboard export, light/camera/material/geometry control, form validation, a custom Blender render action, and a Monid/Tripo pipeline that turns a text prompt into a textured GLB inside the live Blender scene.
 
