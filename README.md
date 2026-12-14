@@ -8,7 +8,7 @@ Renderer-track submission for Burn The Chat: OpenUI programs stream token-by-tok
 
 ## Demo
 
-- **Video:** [`assets/openui-blender-demo.mp4`](assets/openui-blender-demo.mp4) — 72 seconds
+- **Video:** [`assets/openui-blender-demo.mp4`](assets/openui-blender-demo.mp4) — 82 seconds, including a real capped Monid/Tripo generation
 - **Example program:** [`examples/lighting_director.oui`](examples/lighting_director.oui)
 - **Rendered output:** [`assets/openui-studio-render.png`](assets/openui-studio-render.png)
 - **Live Monid validation:** [`assets/monid-live-render.png`](assets/monid-live-render.png) — a standard textured Tripo H3.1 generation imported into the studio and charged **$0.20**
