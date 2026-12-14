@@ -5,4 +5,5 @@ dist/
 *.zip
 openui_studio_render.png
 openui_scene_snapshot.json
+monid_assets/
 .pytest_cache/

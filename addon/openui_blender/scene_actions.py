@@ -110,6 +110,12 @@ def ensure_studio() -> None:
 
 
 def reset_studio() -> str:
+    try:
+        from .monid_actions import remove_generated_assets
+
+        remove_generated_assets()
+    except Exception:
+        pass
     for obj in list(bpy.data.objects):
         if obj.name.startswith("OpenUI_"):
             bpy.data.objects.remove(obj, do_unlink=True)
@@ -180,16 +186,27 @@ def add_object(params) -> str:
 
 
 def set_object_material(params) -> str:
-    obj = bpy.data.objects.get("OpenUI_Product")
-    if not obj:
-        return "Product object not found"
     preset = str(params.get("preset", "clay")).title()
     mat = bpy.data.materials.get(f"OpenUI_{preset}")
     if mat is None:
         return f"Unknown material preset: {preset}"
-    obj.data.materials.clear()
-    obj.data.materials.append(mat)
-    return f"Applied {preset.lower()} material"
+
+    try:
+        from .monid_actions import generated_mesh_objects
+
+        targets = generated_mesh_objects()
+    except Exception:
+        targets = []
+    if not targets:
+        obj = bpy.data.objects.get("OpenUI_Product")
+        if not obj:
+            return "Product object not found"
+        targets = [obj]
+    for obj in targets:
+        obj.data.materials.clear()
+        obj.data.materials.append(mat)
+    target_name = "generated asset" if len(targets) != 1 or targets[0].name != "OpenUI_Product" else "product"
+    return f"Applied {preset.lower()} material to {target_name}"
 
 
 def render_still(_params) -> str:
@@ -252,4 +269,10 @@ def register_scene_actions(runtime) -> None:
     runtime.register_action("ResetStudio", refresh_stats(lambda _params: reset_studio()))
     runtime.register_tool("sceneStats", scene_stats)
     runtime.register_tool("saveSnapshot", save_snapshot)
+    try:
+        from .monid_actions import register_monid_tools
+
+        register_monid_tools(runtime)
+    except Exception as exc:
+        runtime.host_errors.append(f"Monid tools unavailable: {exc}")
     runtime.register_state_listener("$shot", lambda value: set_camera_view({"view": value}))

@@ -2,11 +2,15 @@ $energy = 760
 $shot = "three-quarter"
 $finish = "clay"
 $notes = ""
+$assetPrompt = "a low-poly retro robot toy with brass details"
+$assetQuality = "standard"
 
 stats = Query("sceneStats", {}, { objects: 0, lights: 0, triangles: 0 }, 4)
 snapshot = Mutation("saveSnapshot", { shot: $shot, finish: $finish, notes: $notes })
+generateAsset = Mutation("monidGenerateAsset", { prompt: $assetPrompt, textureQuality: $assetQuality, faceLimit: 50000 })
+cachedAsset = Mutation("monidCachedAsset", {})
 
-root = Stack([hero, liveScene, lighting, camera, styling, operations, director])
+root = Stack([hero, liveScene, assetPipeline, lighting, camera, styling, operations, director])
 
 hero = Card("OpenUI Lighting Director", [
   Text("Native Blender UI streamed from OpenUI Lang", "heading"),
@@ -23,6 +27,36 @@ liveScene = Card("Live scene telemetry", [
   Metric("Lights", stats.lights),
   Metric("Triangles", stats.triangles),
   Text("Defaults render first; the host tool refreshes them when streaming ends.")
+])
+
+assetPromptField = Input("assetPrompt", "Describe the prop to generate", $assetPrompt, { required: true, minLength: 8 })
+assetQualitySelect = Select("assetQuality", [
+  SelectItem("fast", "Fast texture"),
+  SelectItem("standard", "Standard texture"),
+  SelectItem("detailed", "Detailed texture")
+], $assetQuality)
+
+assetForm = Form("assetGenerator", [
+  assetPromptField,
+  assetQualitySelect,
+  Button("Generate with Monid", @Run(generateAsset), "primary")
+])
+
+assetPipeline = Card("Monid AI asset pipeline", [
+  Text("Prompt → Monid/Tripo → textured GLB → live Blender scene", "heading"),
+  Text("The generation mutation runs through Monid's Tripo text-to-model endpoint. Network work stays off Blender's UI thread."),
+  assetForm,
+  Text("Live status: " + generateAsset.status),
+  Text(generateAsset.data.runId == null ? "Run ID appears when Monid accepts the job." : "Monid run: " + generateAsset.data.runId),
+  Text(generateAsset.data.cost == null ? "Cost cap: $0.30; expected standard textured run: about $0.20." : "Monid charged: $" + generateAsset.data.cost),
+  Text(generateAsset.data.importMessage == null ? "The generated GLB imports here when the run completes." : generateAsset.data.importMessage),
+  Text(generateAsset.data.importError == null ? "Import target: live Blender scene" : "Import error: " + generateAsset.data.importError),
+  Text(generateAsset.error == null ? "Provider: tripo /text-to-model/h-series" : "Error: " + generateAsset.error),
+  Button("Replay cached Monid result", @Run(cachedAsset)),
+  Text(cachedAsset.status == "idle" ? "Cached replay is bundled for judges without a key." : "Cached replay status: " + cachedAsset.status),
+  Text(cachedAsset.data.runId == null ? "No cached replay has run yet." : "Cached run ID: " + cachedAsset.data.runId),
+  Text(cachedAsset.data.importMessage == null ? "Cached GLB import status appears here." : cachedAsset.data.importMessage),
+  Text(cachedAsset.data.importError == null ? "Cached import target: live Blender scene" : "Cached import error: " + cachedAsset.data.importError)
 ])
 
 lighting = Card("Lighting desk", [
