@@ -249,6 +249,25 @@ create = Button("Create", Action([@Run(newTicket), @ToAssistant("Created")]))
     assert runtime.query_snapshot()["__openui_errors"][0]["code"] == "tool-error"
 
 
+def test_form_scopes_match_lineage() -> None:
+    program = """root = Stack([outside, left, right])
+outside = Input("outside", "Outside", "")
+left = Form("left", [shared, nested])
+nested = Form("inner", [inside])
+inside = Input("inside", "Inside", "")
+right = Form("right", [other, shared])
+other = Input("other", "Other", "")
+shared = Input("shared", "Shared", "")
+"""
+    runtime = runtime_for(program, {})
+    for scope in ("", "left", "inner", "right", "unknown"):
+        expected = [
+            item for item in walk_elements(runtime.evaluated_root())
+            if item.type_name == "Input" and runtime.form_scope_for(item) == scope
+        ]
+        assert runtime.input_elements_for_scope(scope) == expected, scope
+
+
 def test_form_validation_blocks_and_recovers_submit() -> None:
     program = '''$notes = ""
 root = Form("ticket", [field, send])
@@ -312,6 +331,7 @@ def main() -> None:
     test_async_mutation_awaits_and_continues_action_plan()
     test_async_mutation_continuation_keeps_form_scope()
     test_failed_async_mutation_stops_action_plan()
+    test_form_scopes_match_lineage()
     test_form_validation_blocks_and_recovers_submit()
     test_error_listener_emits_changes_and_recovery_once()
     test_edit_patch_merges_and_preserves_state_store()

@@ -463,11 +463,32 @@ class OpenUIRuntime:
         return error
 
     def input_elements_for_scope(self, scope: str) -> list[Element]:
-        return [
-            element
-            for element in walk_elements(self.evaluated_root())
-            if element.type_name == "Input" and self.form_scope_for(element) == scope
-        ]
+        # Use one evaluation for the whole validation pass. As in element_lineage,
+        # equal inputs belong to the first form in which they appear.
+        inputs: list[Element] = []
+        seen: dict[str | None, list[tuple[Element, str]]] = {}
+
+        def visit(node: Any, current: str) -> None:
+            if isinstance(node, Element):
+                if node.type_name == "Form":
+                    current = str(node.props.get("name") or "")
+                elif node.type_name == "Input":
+                    candidates = seen.setdefault(node.statement_id, [])
+                    for previous, first_scope in candidates:
+                        if previous is node or previous == node:
+                            break
+                    else:
+                        first_scope = current
+                        candidates.append((node, current))
+                    if first_scope == scope:
+                        inputs.append(node)
+                node = node.props
+            if isinstance(node, (list, dict)):
+                for child in node.values() if isinstance(node, dict) else node:
+                    visit(child, current)
+
+        visit(self.evaluated_root(), "")
+        return inputs
 
     def validate_form(self, scope: str) -> dict[str, str]:
         """Validate every Input in a form; return field errors by field name."""
